@@ -18,6 +18,35 @@ logging.basicConfig(
 )
 
 class TCDDScraper:
+    @staticmethod
+    def _find_chromedriver():
+        """ChromeDriver yolunu bul. Önce cache'e bak, bulamazsa webdriver-manager kullan."""
+        import os
+        import glob
+        
+        # 1. Cache'teki en son ChromeDriver'ı bul (lock almadan)
+        wdm_dir = os.path.join(os.path.expanduser("~"), ".wdm", "drivers", "chromedriver", "win64")
+        if os.path.isdir(wdm_dir):
+            # Sürüm klasörlerini bul ve en yenisini seç
+            versions = sorted(glob.glob(os.path.join(wdm_dir, "*")), key=os.path.getmtime, reverse=True)
+            for ver_dir in versions:
+                exe = os.path.join(ver_dir, "chromedriver-win64", "chromedriver.exe")
+                if os.path.isfile(exe):
+                    logging.info(f"Cache'ten ChromeDriver kullanılıyor: {exe}")
+                    return exe
+        
+        # 2. Cache'te bulunamadı — stale lock'u sil ve webdriver-manager'a düş
+        lock_file = os.path.join(os.path.expanduser("~"), ".wdm", ".wdm-lock-chromedriver-win64")
+        if os.path.exists(lock_file):
+            try:
+                os.remove(lock_file)
+                logging.info("Stale lock dosyası silindi.")
+            except OSError:
+                pass
+        
+        from webdriver_manager.chrome import ChromeDriverManager
+        return ChromeDriverManager().install()
+
     def __init__(self, headless=True):
         options = Options()
         if headless:
@@ -36,7 +65,10 @@ class TCDDScraper:
         import os
         os.environ['WDM_LOG'] = '0'
         
-        service = Service(ChromeDriverManager().install())
+        # ChromeDriver'ı bul — lock timeout sorununu önlemek için
+        # önce cache'teki driver'ı doğrudan kullanmayı dene
+        chromedriver_path = self._find_chromedriver()
+        service = Service(chromedriver_path)
         self.driver = webdriver.Chrome(service=service, options=options)
         self.wait = WebDriverWait(self.driver, 15)
         
@@ -215,7 +247,8 @@ class TCDDScraper:
                                 continue
                                 
                             w_text = w_btn.text.strip()
-                            if "DOLU" in w_text:
+                            w_classes = w_btn.get_attribute("class") or ""
+                            if "DOLU" in w_text or "disabled" in w_classes:
                                 continue
                                 
                             vagon_tip_el = w_btn.find_element(By.CSS_SELECTOR, "span.text-left")
