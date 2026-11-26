@@ -13,8 +13,8 @@ TCDD (Türkiye Cumhuriyeti Devlet Demiryolları) trenlerinde yer bulmak bazen zo
 1. **Gereksinimler:** Bilgisayarınızda Python 3.x ve Google Chrome tarayıcısı yüklü olmalıdır.
 2. **Projeyi İndirin:**
    ```sh
-   git clone https://github.com/rburaksaritas/tcdd-bilet-bulucu
-   cd tcdd-bilet-bulucu
+   git clone https://github.com/siarsezer/TCDD-Bilet-Bulma-Alarm-
+   cd TCDD-Bilet-Bulma-Alarm-
    ```
 3. **Gerekli Kütüphaneleri Yükleyin:**
    ```sh
@@ -37,8 +37,31 @@ Programı çalıştırmadan önce ana dizindeki `config.py` dosyasını kendi bi
 - `check_specific_hour`, `hour`: Sadece belirli bir saati kontrol etmek istiyorsanız `check_specific_hour = True` yapıp `hour` kısmına saati girin. Tüm günkü trenleri kontrol etmek için `False` yapın.
 - `telegram_bot_token`, `telegram_chat_id`: Telegram'dan aldığınız bilgiler.
 - `target_wagons`: Sadece belirli vagonlarda boş yer arıyorsanız bu listeye ekleyin (örn: `["ekonomi", "business"]`). Aramayı tüm vagonlarda yapmak için listeyi boş bırakın (`[]`).
-- `headless_browser`: İşlem sırasında ekranda tarayıcı penceresinin açılıp açılmayacağını belirler. Arka planda sessizce çalışması için `True` olması önerilir.
-- `sleep_time`: Kontroller arasındaki bekleme süresi (Saniye cinsinden). TCDD sistemini yormamak adına çok düşük tutmamaya özen gösterin (varsayılan: 60).
+- `headless_browser`: İşlem sırasında ekranda tarayıcı penceresinin açılıp açılmayacağını belirler. TCDD güvenlik doğrulaması istediği için `False` (görünür pencere) olması gerekir; aşağıdaki "Güvenlik Doğrulaması" bölümüne bakın.
+- `captcha_wait_seconds`: Güvenlik doğrulaması çıktığında sizin tamamlamanız için beklenecek süre (varsayılan: 300).
+- `failure_alert_threshold`: Sorgu bu kadar kez üst üste başarısız olursa Telegram'dan uyarı gönderilir (varsayılan: 3).
+- `sleep_time`: Kontroller arasındaki bekleme süresi (saniye cinsinden, en az 30, varsayılan: 60).
+- `persist_session`, `browser_profile_dir`: Çerezlerin ve oturumun turlar arasında korunması için yerel Chrome profil klasörü kullanır (varsayılan: `True`, `.chrome_profile`).
+- `max_backoff_seconds`, `cooldown_seconds`: Ardışık ağ/sunucu hatalarında üstel geri çekilme üst sınırı (varsayılan: 900 sn) ve hız sınırı / çözülmemiş doğrulama durumunda soğuma süresi (varsayılan: 600 sn).
+- `max_debug_snapshots`: `debug/` klasöründe saklanacak en fazla zaman damgalı ekran görüntüsü/HTML çifti sayısı (varsayılan: 10).
+
+Program başlarken ayarları kontrol eder; geçmiş tarih, hatalı istasyon adı veya saat biçimi varsa tarayıcıyı açmadan hatayı bildirip çıkar.
+
+## Güvenlik Doğrulaması
+
+TCDD sitesi sefer aramadan önce "gerçek kişi olduğunuzu doğrulayın" (Cloudflare) kutusu gösterebilir. Program bu doğrulamayı **kendisi çözmez**. Doğrulama çıktığında Telegram'dan haber verir ve açık Chrome penceresinde sizin tamamlamanızı bekler; tamamlayınca kaldığı yerden devam eder. Süre dolarsa sorgu "başarısız" sayılır ve bir sonraki turda yeniden denenir.
+
+## Bildirimler
+
+- Aynı sefer ve aynı vagon türü için bildirim yalnızca bir kez gönderilir; yerler dolup yeniden açılırsa tekrar bildirilir.
+- Tamamlanamayan bir sorgu "boş yer yok" sayılmaz; loglarda `Sorgu BAŞARISIZ` olarak görünür ve hata anının ekran görüntüsü `debug/` klasörüne yazılır.
+
+## Testler
+
+```sh
+pip install -r requirements-dev.txt
+python -m pytest tests
+```
 
 ## Kullanım
 

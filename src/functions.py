@@ -1,64 +1,67 @@
-from .scraper import check_empty_seats
-from .telegram_notifier import notify_empty_seat
-import config
 import logging
-import datetime
-import json
-import os
+
+import config
+from .telegram_notifier import notify_empty_seat
+from .util import tr_fold
 
 
-def fetch_and_filter_journeys():
+def filter_wagons(wagons, target_wagons):
+    """Boş vagonlardan yalnızca hedef türlere uyanları döndürür. Hedef listesi boşsa hepsini döndürür."""
+    if not target_wagons:
+        return list(wagons)
+    targets = [tr_fold(t) for t in target_wagons]
+    return [w for w in wagons if any(t in tr_fold(w["tip"]) for t in targets)]
+
+
+def process_journeys(journeys, target_wagons, notified, notify):
+    """Seferleri filtreler ve yeni açılan yerler için notify(sefer, vagonlar) çağırır.
+
+    notified: {(tren, saat): bildirilen vagon türleri}. Aynı sefer için aynı vagon türleri
+    yeniden bildirilmez; yerler dolup tekrar açılırsa yeniden bildirilir.
+    Gönderilen bildirim sayısını döndürür.
+    """
+    sent = 0
+    for j in journeys:
+        key = (j["trenAdi"], j["saat"])
+        wagons = filter_wagons(j["bos_vagonlar"], target_wagons)
+
+        if not wagons:
+            notified.pop(key, None)
+            if j["bos_vagonlar"]:
+                mevcut = ", ".join(w["tip"] for w in j["bos_vagonlar"])
+                logging.info(f"{j['trenAdi']} - {j['saat']}: Boş yer var ama hedef vagon türlerinde değil. Mevcut: {mevcut}")
+            continue
+
+        types = frozenset(tr_fold(w["tip"]) for w in wagons)
+        labels = [f"{w['tip']} {w['koltuk']}".strip() for w in wagons]
+        logging.info(f"Boş yer var: {j['trenAdi']} - {j['saat']} - {', '.join(labels)}")
+
+        if notified.get(key) == types:
+            logging.info("Bu sefer için bildirim daha önce gönderildi, tekrarlanmıyor.")
+            continue
+        if notify(j, labels):
+            notified[key] = types
+            sent += 1
+    return sent
+
+
+def run_check(scraper, notified):
+    """Tek bir sorgu yapar. Sorgu tamamlanamazsa scraper.ScrapeError fırlatır."""
     binis = config.binis_istasyon_adi
     inis = config.inis_istasyon_adi
     date = config.date
     specific_hour = config.hour if config.check_specific_hour else None
-    target_wagons = getattr(config, 'target_wagons', [])
-    
-    logging.info(f"TCDD kontrol ediliyor: {date} {binis} -> {inis}")
-    if target_wagons:
-        logging.info(f"Hedef vagon türleri: {', '.join(target_wagons)}")
-    
-    try:
-        empty_journeys = check_empty_seats(binis, inis, date, specific_hour, headless=getattr(config, 'headless_browser', True))
-        
-        if empty_journeys is None:
-            logging.error("TCDD'ye erişilemedi veya sonuç alınamadı.")
-            return
-            
-        if not empty_journeys:
-            logging.info("Şu an boş yer bulunmuyor.")
-            return
-            
-        for j in empty_journeys:
-            # Vagon tipi filtrelemesi uygula
-            if target_wagons:
-                filtered_wagons = [
-                    w for w in j['bos_vagonlar']
-                    if any(t.lower() in w.lower().replace("i̇", "i") for t in target_wagons)
-                ]
-            else:
-                filtered_wagons = j['bos_vagonlar']
-            
-            # Hedef vagon türlerinde boş yer yoksa bu seferi atla
-            if not filtered_wagons:
-                logging.info(
-                    f"{j['trenAdi']} - {j['saat']}: "
-                    f"Boş yer var ama hedef vagon türlerinde ({', '.join(target_wagons)}) değil. "
-                    f"Mevcut: {j['bos_vagonlar']}"
-                )
-                continue
+    target_wagons = getattr(config, "target_wagons", [])
 
-            logging.info(f"Boş yer bulundu! {j['trenAdi']} - {j['saat']} - Vagonlar: {filtered_wagons}")
-            
-            success = notify_empty_seat(
-                config.telegram_bot_token,
-                config.telegram_chat_id,
-                j['trenAdi'],
-                date,
-                j['saat'],
-                binis,
-                inis,
-                filtered_wagons
-            )
-    except Exception as e:
-        logging.error(f"Sorgulama sırasında hata oluştu: {e}")
+    journeys = scraper.search_journeys(binis, inis, date, specific_hour)
+
+    def notify(journey, labels):
+        return notify_empty_seat(
+            config.telegram_bot_token, config.telegram_chat_id,
+            journey["trenAdi"], date, journey["saat"], binis, inis, labels,
+        )
+
+    sent = process_journeys(journeys, target_wagons, notified, notify)
+    if not any(filter_wagons(j["bos_vagonlar"], target_wagons) for j in journeys):
+        logging.info(f"Şu an boş yer bulunmuyor ({len(journeys)} sefer kontrol edildi).")
+    return sent

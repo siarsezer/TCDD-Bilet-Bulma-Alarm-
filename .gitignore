@@ -1,0 +1,10 @@
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+venv/
+debug/
+logs/
+.chrome_profile/
+debug_results.*
+error_screenshot.png

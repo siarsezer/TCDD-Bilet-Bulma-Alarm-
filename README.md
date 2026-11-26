@@ -15,8 +15,8 @@ Finding available seats on TCDD (Turkish State Railways) trains can be challengi
 1. **Prerequisites:** Python 3.x and Google Chrome browser must be installed on your computer.
 2. **Download the Project:**
    ```sh
-   git clone https://github.com/rburaksaritas/tcdd-bilet-bulucu
-   cd tcdd-bilet-bulucu
+   git clone https://github.com/siarsezer/TCDD-Bilet-Bulma-Alarm-
+   cd TCDD-Bilet-Bulma-Alarm-
    ```
 3. **Install Dependencies:**
    ```sh
@@ -39,8 +39,28 @@ Before running the program, edit the `config.py` file with your specific details
 - `check_specific_hour`, `hour`: Set to `True` and enter an `hour` if you want to check a specific train. Set to `False` to check all trains on that date.
 - `telegram_bot_token`, `telegram_chat_id`: The details you got from Telegram.
 - `target_wagons`: Add wagon types here if you only want specific wagons (e.g., `["ekonomi", "business"]`). Leave empty (`[]`) to search across all wagon types.
-- `headless_browser`: Determines if the browser window should be visible. Recommended to set as `True` to run quietly in the background.
+- `headless_browser`: Determines if the browser window is hidden. Must be `False` (visible window) because TCDD asks for a security verification; see "Security Verification" below.
+- `captcha_wait_seconds`: How long to wait for you to complete the security verification when it appears (default: 300).
+- `failure_alert_threshold`: A Telegram warning is sent after this many consecutive failed checks (default: 3).
 - `sleep_time`: Waiting time between checks in seconds. Please do not set this too low to prevent IP blocks (default: 60).
+
+The settings are validated at startup; a past date, an unknown station name or a malformed hour is reported before the browser opens.
+
+## Security Verification
+
+The TCDD site may show a "verify you are human" (Cloudflare) box before searching. The program **does not solve it**. When it appears, you get a Telegram message and the program waits for you to complete it in the open Chrome window, then continues. If the time runs out, the check counts as failed and is retried on the next cycle.
+
+## Notifications
+
+- A notification is sent only once per train and wagon type; it is sent again if the seats disappear and reopen.
+- A check that could not be completed is never reported as "no seats"; it is logged as `Sorgu BAŞARISIZ` and a screenshot of the failure is saved under `debug/`.
+
+## Tests
+
+```sh
+pip install -r requirements-dev.txt
+python -m pytest tests
+```
 
 ## Usage
 
