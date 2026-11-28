@@ -43,6 +43,11 @@ target_wagons = ["ekonomi", "business"]
 persist_session = True
 browser_profile_dir = ".chrome_profile"
 
+# Doğrulama (VERIFICATION) durumunda harici oturum sağlayıcı (src/session_provider.py)
+# ile çerez yenileme denemesi yapılır. Varsayılan sağlayıcı boş bir arayüzdür.
+auto_refresh_session = True
+session_timeout = 60        # Oturum sağlayıcı çağrısı zaman aşımı süresi (saniye)
+
 # Hata ve hız sınırı geri çekilme (backoff / cooldown) süreleri (saniye)
 max_backoff_seconds = 900   # Ardışık ağ/sunucu hatalarında en fazla beklenecek süre (15 dk)
 cooldown_seconds = 600      # Doğrulama zaman aşımı veya Rate Limit durumunda soğuma süresi (10 dk)

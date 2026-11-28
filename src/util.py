@@ -71,6 +71,13 @@ def validate_config(cfg, today=None, stations=None):
     if not isinstance(getattr(cfg, "persist_session", True), bool):
         errors.append("persist_session True ya da False olmalı.")
 
+    if not isinstance(getattr(cfg, "auto_refresh_session", False), bool):
+        errors.append("auto_refresh_session True ya da False olmalı.")
+
+    session_timeout = getattr(cfg, "session_timeout", 60)
+    if isinstance(session_timeout, bool) or not isinstance(session_timeout, (int, float)) or session_timeout <= 0:
+        errors.append(f"session_timeout = '{session_timeout}' geçersiz. Pozitif bir sayı (saniye) olmalı.")
+
     max_snapshots = getattr(cfg, "max_debug_snapshots", 10)
     if isinstance(max_snapshots, bool) or not isinstance(max_snapshots, int) or max_snapshots < 1:
         errors.append(f"max_debug_snapshots = '{max_snapshots}' geçersiz. Pozitif bir tam sayı olmalı.")

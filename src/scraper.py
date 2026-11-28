@@ -36,6 +36,7 @@ from .errors import (
 )
 from .human import Humanizer
 from .logging_setup import save_debug_snapshot
+from .session_provider import fetch_session_cookies
 from .util import BASE_DIR, tr_fold
 
 HOME_URL = "https://ebilet.tcddtasimacilik.gov.tr"
@@ -68,11 +69,17 @@ class TCDDScraper:
         persist_session=True,
         profile_dir=".chrome_profile",
         max_debug_snapshots=10,
+        auto_refresh_session=False,
+        session_timeout=60,
+        session_provider=None,
     ):
         self.headless = headless
         self.captcha_wait = captcha_wait
         self.on_captcha = on_captcha
         self.max_debug_snapshots = max_debug_snapshots
+        self.auto_refresh_session = auto_refresh_session
+        self.session_timeout = session_timeout
+        self._session_provider = session_provider
 
         self._last_query = None
         self._last_date_display = None
@@ -226,13 +233,106 @@ class TCDDScraper:
         )
         return cat == CAT_VERIFICATION
 
-    def _handle_captcha(self):
-        """Güvenlik doğrulaması ekrandaysa kullanıcının tamamlamasını bekler. Doğrulamayı kendisi çözmez.
+    @staticmethod
+    def _prepare_cookie(cookie):
+        """Sağlayıcıdan gelen çerez sözlüğünü Selenium add_cookie() biçimine normalize eder."""
+        if not isinstance(cookie, dict):
+            return None
+        name = cookie.get("name")
+        value = cookie.get("value")
+        if not isinstance(name, str) or not name or not isinstance(value, str):
+            return None
 
-        Doğrulama beklendiyse ve kullanıcı tamamladıysa True döner.
+        allowed_keys = ("name", "value", "domain", "path", "secure", "httpOnly", "expiry", "sameSite")
+        prepared = {k: cookie[k] for k in allowed_keys if k in cookie and cookie[k] is not None}
+
+        if "expiry" not in prepared and "expires" in cookie and cookie["expires"] is not None:
+            prepared["expiry"] = cookie["expires"]
+
+        if "expiry" in prepared:
+            try:
+                prepared["expiry"] = int(prepared["expiry"])
+            except (TypeError, ValueError):
+                prepared.pop("expiry", None)
+
+        if "sameSite" in prepared and prepared["sameSite"] not in ("Strict", "Lax", "None"):
+            prepared.pop("sameSite", None)
+
+        return prepared
+
+    def _try_refresh_session(self):
+        """VERIFICATION durumunda session_provider üzerinden çerez alıp oturuma enjekte eder ve sayfayı yeniler.
+
+        Oturum yenilendi ve doğrulama ekranı kalktıysa True, aksi halde False döner.
+        """
+        current_url = self._safe_url()
+        target_url = current_url if current_url.startswith(("http://", "https://")) else HOME_URL
+        provider = self._session_provider or fetch_session_cookies
+
+        logging.info(
+            f"VERIFICATION algılandı; oturum sağlayıcı çağrılıyor "
+            f"(url={target_url}, timeout={self.session_timeout}s)..."
+        )
+        try:
+            result = provider(target_url, self.session_timeout)
+        except Exception as e:
+            logging.warning(f"Oturum sağlayıcı hatası ({type(e).__name__}): {e}")
+            return False
+
+        if not isinstance(result, dict) or not result.get("ok"):
+            logging.info("Oturum sağlayıcı geçerli çerez döndürmedi (ok=False).")
+            return False
+
+        cookies = result.get("cookies")
+        if not isinstance(cookies, list) or not cookies:
+            logging.warning("Oturum sağlayıcı ok=True döndürdü ancak çerez listesi boş.")
+            return False
+
+        injected = 0
+        for raw_cookie in cookies:
+            prepared = self._prepare_cookie(raw_cookie)
+            if not prepared:
+                logging.debug(f"Geçersiz çerez kaydı atlandı: {raw_cookie!r}")
+                continue
+            try:
+                self.driver.add_cookie(prepared)
+                injected += 1
+            except (InvalidSessionIdException, NoSuchWindowException):
+                raise
+            except WebDriverException as e:
+                logging.warning(f"Çerez enjekte edilemedi ({prepared.get('name')}): {e}")
+
+        if injected == 0:
+            logging.warning("Hiçbir çerez mevcut Selenium oturumuna enjekte edilemedi.")
+            return False
+
+        logging.info(f"{injected} çerez Selenium oturumuna enjekte edildi; sayfa yenileniyor...")
+        try:
+            self.driver.refresh()
+        except (InvalidSessionIdException, NoSuchWindowException):
+            raise
+        except WebDriverException as e:
+            logging.warning(f"Çerez enjeksiyonu sonrası sayfa yenilenemedi: {e}")
+            return False
+
+        if not self._captcha_visible():
+            logging.info("Oturum yenileme başarılı; doğrulama ekranı kalktı.")
+            return True
+
+        logging.warning("Çerez enjeksiyonu ve yenileme sonrası doğrulama ekranı hâlâ görünür.")
+        return False
+
+    def _handle_captcha(self):
+        """Güvenlik doğrulaması ekrandaysa önce (etkinse) oturum yenilemeyi dener,
+        gerekirse kullanıcının tamamlamasını bekler. Doğrulamayı kendisi çözmez.
+
+        Doğrulama geçildiyse True döner.
         """
         if not self._captcha_visible():
             return False
+
+        if self.auto_refresh_session and self._try_refresh_session():
+            return True
 
         if self.headless:
             raise VerificationRequiredError(

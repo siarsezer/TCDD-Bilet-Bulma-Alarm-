@@ -48,6 +48,8 @@ def main():
     cooldown = getattr(config, "cooldown_seconds", 600)
     persist_session = getattr(config, "persist_session", True)
     profile_dir = getattr(config, "browser_profile_dir", ".chrome_profile")
+    auto_refresh_session = getattr(config, "auto_refresh_session", False)
+    session_timeout = getattr(config, "session_timeout", 60)
     max_debug_snapshots = getattr(config, "max_debug_snapshots", 10)
     rng = random.Random()
 
@@ -88,6 +90,8 @@ def main():
                         persist_session=persist_session,
                         profile_dir=profile_dir,
                         max_debug_snapshots=max_debug_snapshots,
+                        auto_refresh_session=auto_refresh_session,
+                        session_timeout=session_timeout,
                     )
 
                 run_check(scraper, notified)
